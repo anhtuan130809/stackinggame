@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Stacking Game</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      body {
+        background: linear-gradient(180deg, #0f2027, #203a43, #2c5364);
+        color: #fff;
+        font-family: Arial, Helvetica, sans-serif;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        height: 100vh;
+        overflow: hidden;
+      }
+
+      .game-wrapper {
+        display: flex;
+        gap: 12px;
+        background: rgba(0, 0, 0, 0.25);
+        border-radius: 14px;
+        padding: 12px;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+      }
+
+      .left-panel {
+        width: 360px;
+        display: flex;
+        flex-direction: column;
+      }
+
+      .header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 6px;
+        font-weight: bold;
+      }
+
+      canvas {
+        width: 100%;
+        height: 480px; /* ngắn lại một chút */
+        background: linear-gradient(#87ceeb, #e0f7ff);
+        border-radius: 10px;
+        display: block;
+      }
+
+      .controls {
+        margin-top: 10px;
+        display: flex;
+        gap: 10px;
+      }
+
+      button {
+        flex: 1;
+        padding: 10px;
+        border: none;
+        border-radius: 8px;
+        background: #ff9800;
+        color: #000;
+        font-weight: bold;
+        cursor: pointer;
+        transition: transform 0.05s ease;
+      }
+
+      button:active {
+        transform: translateY(1px);
+      }
+
+      .hint {
+        margin-top: 6px;
+        font-size: 12px;
+        text-align: center;
+        opacity: 0.8;
+      }
+
+      .side-panel {
+        display: flex;
+        align-items: flex-start;
+      }
+
+      .best-box {
+        width: 70px;
+        height: 70px;
+        background: rgba(0, 0, 0, 0.35);
+        border-radius: 10px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+      }
+
+      .best-label {
+        font-size: 12px;
+        opacity: 0.8;
+      }
+
+      .best-value {
+        font-size: 22px;
+        font-weight: bold;
+        color: #ffeb3b;
+        line-height: 1;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="game-wrapper">
+      <div class="left-panel">
+        <div class="header">
+          <div>Stacking Game</div>
+          <div>Score: <span id="score">0</span></div>
+        </div>
+
+        <canvas id="gameCanvas" width="360" height="480"></canvas>
+
+        <div class="controls">
+          <button id="dropBtn">THẢ KHỐI</button>
+          <button id="restartBtn">CHƠI LẠI</button>
+        </div>
+
+        <div class="hint">Nhấn Space hoặc click "THẢ KHỐI" để thả block</div>
+      </div>
+
+      <div class="side-panel">
+        <div class="best-box">
+          <div class="best-label">BEST</div>
+          <div id="bestScoreBox" class="best-value">0</div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const canvas = document.getElementById("gameCanvas");
+      const ctx = canvas.getContext("2d");
+
+      const scoreEl = document.getElementById("score");
+      const bestScoreEl = document.getElementById("bestScoreBox");
+      const dropBtn = document.getElementById("dropBtn");
+      const restartBtn = document.getElementById("restartBtn");
+
+      const W = canvas.width;
+      const H = canvas.height;
+
+      const BLOCK_HEIGHT = 20;
+      const BASE_Y = H - 30;
+
+      const BASE_SPEED = 2.5;
+      const SPEED_PER_LEVEL = 0.06;
+
+      let stack = [];
+      let currentBlock = null;
+      let direction = 1;
+      let speed = BASE_SPEED;
+
+      let score = 0;
+      let bestScore = 0;
+      let combo = 0;
+      let gameOver = false;
+
+      let shakeTime = 0;
+      let shakeStrength = 0;
+
+      function loadBestScore() {
+        const saved = localStorage.getItem("stacking_best_score");
+        bestScore = saved ? parseInt(saved, 10) : 0;
+        bestScoreEl.textContent = bestScore;
+      }
+
+      function saveBestScore() {
+        if (score > bestScore) {
+          bestScore = score;
+          localStorage.setItem("stacking_best_score", bestScore.toString());
+          bestScoreEl.textContent = bestScore;
+        }
+      }
+
+      function randomColor() {
+        const colors = [
+          "#ff5252",
+          "#ff9800",
+          "#ffeb3b",
+          "#4caf50",
+          "#00bcd4",
+          "#3f51b5",
+          "#9c27b0",
+        ];
+        return colors[Math.floor(Math.random() * colors.length)];
+      }
+
+      function createInitialBlock() {
+        const width = 200;
+        const x = (W - width) / 2;
+        const y = BASE_Y;
+
+        stack = [{ x, y, width, height: BLOCK_HEIGHT, color: "#607d8b" }];
+        score = 0;
+        combo = 0;
+        speed = BASE_SPEED;
+        direction = 1;
+        gameOver = false;
+
+        scoreEl.textContent = score;
+        spawnNewBlock();
+      }
+
+      function spawnNewBlock() {
+        const last = stack[stack.length - 1];
+        const width = last.width;
+        const y = last.y - BLOCK_HEIGHT;
+        const x = direction === 1 ? -width : W;
+
+        currentBlock = {
+          x,
+          y,
+          width,
+          height: BLOCK_HEIGHT,
+          color: randomColor(),
+        };
+      }
+
+      function triggerShake(strength = 6, time = 10) {
+        shakeStrength = strength;
+        shakeTime = time;
+      }
+
+      function dropBlock() {
+        if (gameOver || !currentBlock) return;
+
+        const last = stack[stack.length - 1];
+
+        const overlapLeft = Math.max(currentBlock.x, last.x);
+        const overlapRight = Math.min(
+          currentBlock.x + currentBlock.width,
+          last.x + last.width
+        );
+        const overlapWidth = overlapRight - overlapLeft;
+
+        if (overlapWidth <= 0) {
+          gameOver = true;
+          currentBlock = null;
+          saveBestScore();
+          return;
+        }
+
+        const PERFECT_THRESHOLD = 6;
+        const offset = Math.abs(currentBlock.x - last.x);
+        const isPerfect = offset <= PERFECT_THRESHOLD;
+
+        if (isPerfect) {
+          currentBlock.x = last.x;
+          currentBlock.width = last.width;
+          combo++;
+          score += 2;
+          triggerShake(8, 12);
+        } else {
+          currentBlock.x = overlapLeft;
+          currentBlock.width = overlapWidth;
+          combo = 0;
+        }
+
+        stack.push({ ...currentBlock });
+        score++;
+        scoreEl.textContent = score;
+        saveBestScore();
+
+        speed = BASE_SPEED + score * SPEED_PER_LEVEL;
+
+        if (stack.length * BLOCK_HEIGHT > H - 60) {
+          stack.forEach((b) => (b.y += BLOCK_HEIGHT));
+        }
+
+        direction *= -1;
+        spawnNewBlock();
+      }
+
+      function update() {
+        if (gameOver || !currentBlock) return;
+
+        currentBlock.x += speed * direction;
+
+        if (currentBlock.x <= -currentBlock.width) direction = 1;
+        if (currentBlock.x >= W) direction = -1;
+
+        if (shakeTime > 0) shakeTime--;
+      }
+
+      function drawBlock(b) {
+        ctx.fillStyle = b.color;
+        ctx.fillRect(b.x, b.y, b.width, b.height);
+      }
+
+      function render() {
+        ctx.save();
+
+        if (shakeTime > 0) {
+          const dx = (Math.random() - 0.5) * shakeStrength;
+          const dy = (Math.random() - 0.5) * shakeStrength;
+          ctx.translate(dx, dy);
+        }
+
+        ctx.clearRect(0, 0, W, H);
+
+        stack.forEach(drawBlock);
+        if (currentBlock && !gameOver) drawBlock(currentBlock);
+
+        if (gameOver) {
+          ctx.fillStyle = "rgba(0,0,0,0.6)";
+          ctx.fillRect(0, 0, W, H);
+          ctx.fillStyle = "#fff";
+          ctx.font = "bold 26px Arial";
+          ctx.textAlign = "center";
+          ctx.fillText("GAME OVER", W / 2, H / 2 - 10);
+          ctx.font = "16px Arial";
+          ctx.fillText("Nhấn CHƠI LẠI để tiếp tục", W / 2, H / 2 + 20);
+        }
+
+        ctx.restore();
+      }
+
+      function loop() {
+        update();
+        render();
+        requestAnimationFrame(loop);
+      }
+
+      dropBtn.addEventListener("click", dropBlock);
+      restartBtn.addEventListener("click", createInitialBlock);
+
+      document.addEventListener("keydown", (e) => {
+        if (e.code === "Space") {
+          e.preventDefault();
+          dropBlock();
+        }
+      });
+
+      loadBestScore();
+      createInitialBlock();
+      loop();
+    </script>
+  </body>
+</html>
